@@ -1,0 +1,322 @@
+'use strict';
+(() => {
+const $ = (s) => document.querySelector(s);
+const isElectron = !!(window.todoAPI && window.todoAPI.load);
+
+const STEPS = [10, 20, 25, 50];
+const LEVELS = ['top', 'normal', 'bottom'];
+const defaultSettings = () => ({ windowLevel: 'top', step: 25, sidebarEnabled: false, autoLaunch: false });
+
+const fallback = {
+  load: async () => {
+    try {
+      const raw = JSON.parse(localStorage.getItem('todo-state') || 'null');
+      if (raw && Array.isArray(raw.items)) return raw;
+    } catch (e) {}
+    return { seeded: false, items: [], settings: defaultSettings() };
+  },
+  save: async (s) => localStorage.setItem('todo-state', JSON.stringify(s)),
+  setWindowLevel: async () => {},
+  setAutoLaunch: async () => {},
+  minimize: async () => {},
+  close: async () => {}
+};
+const api = isElectron ? window.todoAPI : fallback;
+
+let state = null;
+let panelOpen = false;
+
+const seedItems = [
+  { id: 'demo1', text: '点左侧圆圈打勾，整条文字会被划去，然后移入「已完成」', progress: 40, done: false },
+  { id: 'demo2', text: '点右侧细条进度条分段设置进度，点满自动完成；这是一条很长的演示文字，超出两行后会自动折叠，点击文字可以展开看全文', progress: 80, done: false },
+  { id: 'demo3', text: '按住顶部标题栏可以拖动窗口，位置会自动记住', progress: 100, done: true }
+];
+
+function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
+
+function persist() {
+  if (!state) return;
+  api.save(JSON.parse(JSON.stringify(state)));
+}
+
+function render() {
+  const actives = state.items.filter(i => !i.done);
+  const dones = state.items.filter(i => i.done);
+
+  const list = $('#list');
+  list.innerHTML = '';
+  if (actives.length === 0) {
+    list.innerHTML = '<div class="empty">暂无待办事项<br>在下方输入框添加</div>';
+  }
+  for (const it of actives) list.appendChild(cardEl(it, false));
+
+  const dl = $('#done-list');
+  dl.innerHTML = '';
+  if (dones.length === 0) {
+    dl.innerHTML = '<div class="empty">还没有已完成的事项</div>';
+  }
+  for (const it of dones) dl.appendChild(cardEl(it, true));
+
+  const s = state.settings;
+  document.querySelectorAll('#seg-level button').forEach(b =>
+    b.classList.toggle('active', b.dataset.v === s.windowLevel));
+  document.querySelectorAll('#seg-step button').forEach(b =>
+    b.classList.toggle('active', Number(b.dataset.v) === s.step));
+  $('#set-side').checked = s.sidebarEnabled;
+  $('#set-auto').checked = s.autoLaunch;
+
+  document.body.classList.toggle('mode-docked', !!s.sidebarEnabled);
+  document.body.classList.toggle('mode-overlay', !s.sidebarEnabled);
+  $('#done-panel').classList.toggle('open', panelOpen);
+}
+
+function cardEl(item, isDone) {
+  const card = document.createElement('div');
+  card.className = 'card' + (isDone ? ' done' : '');
+  card.dataset.id = item.id;
+
+  const check = document.createElement('button');
+  check.className = 'check';
+  check.title = isDone ? '恢复为待办' : '标记完成';
+  check.innerHTML = '<svg viewBox="0 0 16 16" width="13" height="13"><path d="M3.5 8.5l3 3 6.5-7.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  check.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (isDone) restore(item); else complete(item);
+  });
+
+  const body = document.createElement('div');
+  body.className = 'body';
+
+  const text = document.createElement('div');
+  text.className = 'text';
+  text.textContent = item.text;
+  text.title = '点击展开 / 折叠';
+  text.addEventListener('click', () => card.classList.toggle('expanded'));
+  body.appendChild(text);
+
+  // 细条分段进度条：点第 N 段填充到 N*步长，点已满段回退一段
+  const bar = document.createElement('div');
+  bar.className = 'pbar';
+  bar.title = '进度 ' + item.progress + '%';
+  const fill = document.createElement('div');
+  fill.className = 'pbar-fill';
+  fill.style.width = item.progress + '%';
+  bar.appendChild(fill);
+  const segs = 100 / state.settings.step;
+  for (let i = 1; i < segs; i++) {
+    const tk = document.createElement('span');
+    tk.className = 'pbar-tick';
+    tk.style.left = (i * state.settings.step) + '%';
+    bar.appendChild(tk);
+  }
+  if (!isDone) {
+    bar.addEventListener('click', (e) => {
+      e.stopPropagation();
+      clickBar(item, bar, e);
+    });
+  }
+  body.appendChild(bar);
+
+  const del = document.createElement('button');
+  del.className = 'del';
+  del.title = '删除';
+  del.textContent = '×';
+  armable(del, () => removeItem(item), '删除');
+  del.addEventListener('click', (e) => e.stopPropagation());
+
+  card.appendChild(check);
+  card.appendChild(body);
+  card.appendChild(del);
+  return card;
+}
+
+function clickBar(item, bar, e) {
+  const rect = bar.getBoundingClientRect();
+  const pct = Math.max(0, Math.min(100, ((e.clientX - rect.left) / rect.width) * 100));
+  const segs = 100 / state.settings.step;
+  const seg = Math.min(Math.floor(pct / state.settings.step) + 1, segs);
+  const target = seg * state.settings.step;
+  item.progress = (target === item.progress) ? (seg - 1) * state.settings.step : target;
+  if (item.progress >= 100 && !item.done) {
+    complete(item);
+    return;
+  }
+  persist();
+  render();
+}
+
+/* 两步确认：第一次点击进入待确认状态，3 秒内再点执行 */
+function armable(btn, fn, baseTitle) {
+  let armed = false;
+  let timer = null;
+  const disarm = () => {
+    armed = false;
+    btn.classList.remove('armed');
+    btn.title = baseTitle;
+    if (timer) { clearTimeout(timer); timer = null; }
+  };
+  btn.addEventListener('click', () => {
+    if (armed) { disarm(); fn(); }
+    else {
+      armed = true;
+      btn.classList.add('armed');
+      btn.title = '再次点击确认';
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(disarm, 3000);
+    }
+  });
+  btn.addEventListener('mouseleave', disarm);
+}
+
+/* 整条文字被划去的动效：按行画线，从左到右逐行划去 */
+function animateStrike(textEl, onDone) {
+  const range = document.createRange();
+  range.selectNodeContents(textEl);
+  const rects = [...range.getClientRects()];
+  const box = textEl.getBoundingClientRect();
+  const lines = [];
+  for (const r of rects) {
+    if (r.height < 4) continue;
+    if (r.bottom > box.bottom + 2) continue; // 折叠隐藏的行不划线
+    const line = document.createElement('span');
+    line.className = 'strike-line';
+    line.style.left = Math.round(r.left - box.left) + 'px';
+    line.style.top = Math.round(r.top - box.top + r.height * 0.56) + 'px';
+    line.style.width = Math.round(r.width) + 'px';
+    textEl.appendChild(line);
+    lines.push(line);
+  }
+  void textEl.offsetWidth;
+  requestAnimationFrame(() => lines.forEach(l => l.classList.add('draw')));
+  setTimeout(onDone, 320);
+}
+
+function complete(item) {
+  item.done = true;
+  item.doneAt = Date.now();
+  const el = document.querySelector(`.card[data-id="${item.id}"]`);
+  if (el) {
+    animateStrike(el.querySelector('.text'), () => {
+      el.classList.add('completing');
+      setTimeout(() => { persist(); render(); }, 200);
+    });
+  } else {
+    persist();
+    render();
+  }
+}
+
+function restore(item) {
+  item.done = false;
+  delete item.doneAt;
+  persist();
+  render();
+}
+
+function removeItem(item) {
+  state.items = state.items.filter(x => x.id !== item.id);
+  persist();
+  render();
+}
+
+function addItem() {
+  const input = $('#new-text');
+  const t = input.value.trim();
+  if (!t) { input.focus(); return; }
+  state.items.unshift({ id: uid(), text: t, progress: 0, done: false });
+  input.value = '';
+  persist();
+  render();
+  input.focus();
+}
+
+function togglePanel(force) {
+  panelOpen = (typeof force === 'boolean') ? force : !panelOpen;
+  render();
+}
+
+function bind() {
+  $('#btn-done').addEventListener('click', () => togglePanel());
+  $('#btn-panel-close').addEventListener('click', () => togglePanel(false));
+
+  const pop = $('#settings-pop');
+  $('#btn-settings').addEventListener('click', (e) => {
+    e.stopPropagation();
+    pop.classList.toggle('hidden');
+  });
+  document.addEventListener('click', (e) => {
+    if (!pop.classList.contains('hidden') && !pop.contains(e.target)) pop.classList.add('hidden');
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      pop.classList.add('hidden');
+      togglePanel(false);
+    }
+  });
+
+  document.querySelectorAll('#seg-level button').forEach(b => {
+    b.addEventListener('click', () => {
+      const v = b.dataset.v;
+      if (!LEVELS.includes(v)) return;
+      state.settings.windowLevel = v;
+      api.setWindowLevel(v);
+      persist();
+      render();
+    });
+  });
+  document.querySelectorAll('#seg-step button').forEach(b => {
+    b.addEventListener('click', () => {
+      state.settings.step = Number(b.dataset.v);
+      persist();
+      render();
+    });
+  });
+
+  $('#set-side').addEventListener('change', (e) => {
+    state.settings.sidebarEnabled = e.target.checked;
+    if (e.target.checked) panelOpen = true;
+    persist();
+    render();
+  });
+  $('#set-auto').addEventListener('change', (e) => {
+    state.settings.autoLaunch = e.target.checked;
+    api.setAutoLaunch(e.target.checked);
+    persist();
+  });
+
+  armable($('#btn-clear'), () => {
+    state.items = state.items.filter(x => !x.done);
+    persist();
+    render();
+  }, '清空已完成');
+
+  $('#btn-add').addEventListener('click', addItem);
+  $('#new-text').addEventListener('keydown', (e) => { if (e.key === 'Enter') addItem(); });
+
+  if (isElectron) {
+    $('#btn-min').addEventListener('click', () => api.minimize());
+    $('#btn-close').addEventListener('click', () => api.close());
+  } else {
+    document.body.classList.add('no-electron');
+  }
+}
+
+async function init() {
+  state = await api.load();
+  if (!state || !Array.isArray(state.items)) {
+    state = { seeded: false, items: [], settings: defaultSettings() };
+  }
+  state.settings = Object.assign(defaultSettings(), state.settings || {});
+  if (!LEVELS.includes(state.settings.windowLevel)) state.settings.windowLevel = 'top';
+  if (!STEPS.includes(state.settings.step)) state.settings.step = 25;
+  if (!state.seeded) {
+    state.seeded = true;
+    state.items = seedItems.map(s => ({ ...s }));
+    persist();
+  }
+  bind();
+  render();
+}
+
+init();
+})();

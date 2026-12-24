@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'">
+<title>待办事项</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="widget" id="widget">
+  <header class="topbar">
+    <span class="title">待办事项</span>
+    <div class="top-actions">
+      <button id="btn-done" class="icon-btn" title="已完成">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+      </button>
+      <button id="btn-settings" class="icon-btn" title="设置">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      </button>
+      <button id="btn-min" class="icon-btn win-btn" title="最小化">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="5" y1="12" x2="19" y2="12"/></svg>
+      </button>
+      <button id="btn-close" class="icon-btn win-btn" title="关闭">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <div class="content">
+    <div class="main-col">
+      <main id="list" class="list"></main>
+      <footer class="inputbar">
+        <input id="new-text" type="text" placeholder="添加待办…" maxlength="120" autocomplete="off">
+        <button id="btn-add" class="add-btn" title="添加">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        </button>
+      </footer>
+    </div>
+
+    <aside id="done-panel" class="done-panel">
+      <div class="panel-inner">
+        <div class="panel-head">
+          <span class="panel-title">已完成</span>
+          <button id="btn-panel-close" class="icon-btn" title="返回">
+            <svg class="ico-back" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+            <svg class="ico-collapse" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+          </button>
+        </div>
+        <div id="done-list" class="panel-list"></div>
+      </div>
+    </aside>
+  </div>
+
+  <div id="settings-pop" class="settings-pop hidden">
+    <div class="seg-row">
+      <span class="lbl">窗口层级</span>
+      <div class="seg" id="seg-level">
+        <button type="button" data-v="top">置顶</button>
+        <button type="button" data-v="normal">普通</button>
+        <button type="button" data-v="bottom">置底</button>
+      </div>
+    </div>
+    <div class="seg-row">
+      <span class="lbl">进度步长（每次点击权重）</span>
+      <div class="seg" id="seg-step">
+        <button type="button" data-v="10">10%</button>
+        <button type="button" data-v="20">20%</button>
+        <button type="button" data-v="25">25%</button>
+        <button type="button" data-v="50">50%</button>
+      </div>
+    </div>
+    <label class="switch-row"><span class="lbl">折叠栏（已完成收纳）</span><span class="sw"><input type="checkbox" id="set-side"><i></i></span></label>
+    <label class="switch-row"><span class="lbl">开机自启</span><span class="sw"><input type="checkbox" id="set-auto"><i></i></span></label>
+    <div class="pop-divider"></div>
+    <button id="btn-clear" class="text-btn">清空已完成</button>
+  </div>
+</div>
+<script src="app.js"></script>
+</body>
+</html>
