@@ -2,7 +2,7 @@
   "name": "desktop-todo-widget",
   "productName": "桌面待办",
   "version": "0.1.0",
-  "description": "桌面待办标识：记事、完成打勾、进度条、总在最顶层、可拖动",
+  "description": "桌面待办小窗：记事、打勾完成、细条进度条、置顶/置底、可拖动",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
