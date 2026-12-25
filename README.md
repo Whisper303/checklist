@@ -79,6 +79,7 @@ Windows 下也可以直接双击：
 ├─ set-bottom.ps1      置底辅助脚本（Win32 SetWindowPos）
 ├─ make-shortcut.ps1   创建桌面快捷方式
 ├─ start.cmd / install.cmd
+├─ CHANGELOG.md        更新说明
 └─ check-pixels.js     自测截图校验
 ```
 
@@ -94,6 +95,10 @@ node check-pixels.js     # 校验 smoke.png：透明圆角、2:1 比例、淡黄
 - 仅在 Windows 上测试；置底、快捷方式、图标生成脚本均为 Windows 专用。
 - 「置底」= 位于所有普通窗口之下、桌面（壁纸与图标）之上：可见、可点击；点击时会临时浮到最前，失焦后自动沉回底部。Windows 11 上桌面图标窗口会拦截整屏鼠标点击，无法做到“在图标之下且可点击”，故不采用嵌入 Progman 的方案。
 - 开机自启在开发模式下指向 electron.exe；打包成 exe 后才指向应用本体。
+
+## 更新说明
+
+见 [CHANGELOG.md](CHANGELOG.md)（v0.1.0：待办小窗、打勾划字动效、细条进度条、悬浮球、置顶/置底、折叠栏）。
 
 ## License
 
