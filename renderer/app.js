@@ -5,7 +5,7 @@ const isElectron = !!(window.todoAPI && window.todoAPI.load);
 
 const STEPS = [10, 20, 25, 50];
 const LEVELS = ['top', 'normal', 'bottom'];
-const defaultSettings = () => ({ windowLevel: 'top', step: 25, sidebarEnabled: false, autoLaunch: false });
+const defaultSettings = () => ({ windowLevel: 'top', step: 25, sidebarEnabled: false, autoLaunch: false, collapsed: false, ball: null });
 
 const fallback = {
   load: async () => {
@@ -18,6 +18,10 @@ const fallback = {
   save: async (s) => localStorage.setItem('todo-state', JSON.stringify(s)),
   setWindowLevel: async () => {},
   setAutoLaunch: async () => {},
+  collapse: async () => null,
+  expand: async () => {},
+  getPosition: async () => [0, 0],
+  setPosition: async () => {},
   minimize: async () => {},
   close: async () => {}
 };
@@ -68,6 +72,11 @@ function render() {
   document.body.classList.toggle('mode-docked', !!s.sidebarEnabled);
   document.body.classList.toggle('mode-overlay', !s.sidebarEnabled);
   $('#done-panel').classList.toggle('open', panelOpen);
+
+  // 收起态（悬浮球）
+  document.body.classList.toggle('collapsed', !!s.collapsed);
+  $('#ball-count').textContent = String(actives.length);
+  $('#ball').title = actives.length === 0 ? '没有待办 · 点击展开' : ('还有 ' + actives.length + ' 项未完成 · 点击展开');
 }
 
 function cardEl(item, isDone) {
@@ -235,9 +244,75 @@ function togglePanel(force) {
   render();
 }
 
+async function collapseToBall() {
+  if (state.settings.collapsed) return;
+  state.settings.collapsed = true;
+  const pos = await api.collapse(state.settings.ball || null);
+  if (pos && typeof pos.x === 'number' && typeof pos.y === 'number') {
+    state.settings.ball = { x: pos.x, y: pos.y };
+  }
+  persist();
+  render();
+}
+
+async function expandFromBall() {
+  if (!state.settings.collapsed) return;
+  state.settings.collapsed = false;
+  await api.expand();
+  persist();
+  render();
+}
+
+// 悬浮球：按住拖动移动窗口；没有移动的单击 → 展开回完整窗口
+function bindBall() {
+  const ball = $('#ball');
+  let dragging = false, moved = false;
+  let startScreenX = 0, startScreenY = 0, winX0 = 0, winY0 = 0, lastX = 0, lastY = 0;
+
+  ball.addEventListener('pointerdown', async (e) => {
+    if (e.button !== 0) return;
+    try { ball.setPointerCapture(e.pointerId); } catch (_) {}
+    dragging = true;
+    moved = false;
+    startScreenX = e.screenX;
+    startScreenY = e.screenY;
+    try {
+      const p = await api.getPosition();
+      if (Array.isArray(p)) { winX0 = p[0]; winY0 = p[1]; lastX = p[0]; lastY = p[1]; }
+    } catch (_) {}
+  });
+
+  ball.addEventListener('pointermove', (e) => {
+    if (!dragging) return;
+    const dx = e.screenX - startScreenX;
+    const dy = e.screenY - startScreenY;
+    if (!moved && Math.abs(dx) + Math.abs(dy) < 5) return;
+    moved = true;
+    lastX = winX0 + dx;
+    lastY = winY0 + dy;
+    api.setPosition(lastX, lastY);
+  });
+
+  const end = (e) => {
+    if (!dragging) return;
+    dragging = false;
+    try { ball.releasePointerCapture(e.pointerId); } catch (_) {}
+    if (!moved) {
+      expandFromBall();
+    } else {
+      state.settings.ball = { x: Math.round(lastX), y: Math.round(lastY) };
+      persist();
+    }
+  };
+  ball.addEventListener('pointerup', end);
+  ball.addEventListener('pointercancel', end);
+}
+
 function bind() {
   $('#btn-done').addEventListener('click', () => togglePanel());
   $('#btn-panel-close').addEventListener('click', () => togglePanel(false));
+  $('#btn-collapse').addEventListener('click', collapseToBall);
+  bindBall();
 
   const pop = $('#settings-pop');
   $('#btn-settings').addEventListener('click', (e) => {
@@ -309,6 +384,10 @@ async function init() {
   state.settings = Object.assign(defaultSettings(), state.settings || {});
   if (!LEVELS.includes(state.settings.windowLevel)) state.settings.windowLevel = 'top';
   if (!STEPS.includes(state.settings.step)) state.settings.step = 25;
+  if (!state.settings.ball || typeof state.settings.ball.x !== 'number' || typeof state.settings.ball.y !== 'number') {
+    state.settings.ball = null;
+    state.settings.collapsed = false;
+  }
   if (!state.seeded) {
     state.seeded = true;
     state.items = seedItems.map(s => ({ ...s }));

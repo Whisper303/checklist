@@ -32,14 +32,18 @@ let windowLevel = 'top';
 let lastBottomAt = 0;
 let saveTimer = null;
 let pendingState = null;
+let collapsed = false;        // 是否处于悬浮球收起态
+let expandedBounds = null;    // 收起前保存的展开态位置尺寸
 
 const LEVELS = ['top', 'normal', 'bottom'];
 const STEPS = [10, 20, 25, 50];
+const BALL = 84; // 悬浮球窗口边长（10px 透明阴影边 + 64px 圆球）
+const EXP_MIN_W = 380, EXP_MIN_H = 240;
 
 const defaultState = () => ({
   seeded: false,
   items: [],
-  settings: { windowLevel: 'top', step: 25, sidebarEnabled: false, autoLaunch: false }
+  settings: { windowLevel: 'top', step: 25, sidebarEnabled: false, autoLaunch: false, collapsed: false, ball: null }
 });
 
 const DEMO_TEXTS = {
@@ -76,6 +80,9 @@ function migrate(state) {
   s.step = STEPS.includes(step) ? step : 25;
   s.sidebarEnabled = !!s.sidebarEnabled;
   s.autoLaunch = !!s.autoLaunch;
+  s.collapsed = !!s.collapsed;
+  if (!s.ball || typeof s.ball.x !== 'number' || typeof s.ball.y !== 'number') s.ball = null;
+  if (!s.ball) s.collapsed = false;
   // 演示条目文案跟随新交互刷新
   for (const it of state.items) {
     if (DEMO_TEXTS[it.id]) it.text = DEMO_TEXTS[it.id];
@@ -143,7 +150,7 @@ function scheduleSaveBounds() {
   boundsSaveTimer = setTimeout(saveBoundsNow, 400);
 }
 function saveBoundsNow() {
-  if (!win || win.isDestroyed()) return;
+  if (!win || win.isDestroyed() || collapsed) return; // 收起时不要用悬浮球的位置覆盖展开态位置
   try { fs.writeFileSync(boundsFile(), JSON.stringify(win.getBounds())); } catch (e) {}
 }
 
@@ -173,14 +180,59 @@ function applyWindowLevel(level) {
   }
 }
 
+// 收起为悬浮球：记住展开态窗口位置尺寸，缩成小球并强制置顶
+function collapseToBall(ballPos) {
+  if (!win || win.isDestroyed() || collapsed) return null;
+  const eb = win.getBounds();
+  expandedBounds = eb;
+  try { fs.writeFileSync(boundsFile(), JSON.stringify(eb)); } catch (e) {}
+  let bx, by;
+  if (ballPos && typeof ballPos.x === 'number' && typeof ballPos.y === 'number') {
+    bx = Math.round(ballPos.x); by = Math.round(ballPos.y);
+  } else {
+    bx = eb.x + eb.width - BALL; // 默认落在原窗口右上角附近
+    by = eb.y;
+  }
+  const wa = screen.getDisplayMatching({ x: bx, y: by, width: BALL, height: BALL }).workArea;
+  bx = Math.min(Math.max(bx, wa.x), wa.x + wa.width - BALL);
+  by = Math.min(Math.max(by, wa.y), wa.y + wa.height - BALL);
+  collapsed = true;
+  win.setAlwaysOnTop(true);
+  win.setMinimumSize(BALL, BALL);
+  win.setBounds({ x: bx, y: by, width: BALL, height: BALL });
+  win.show();
+  win.focus();
+  return { x: bx, y: by };
+}
+
+// 单击悬浮球：恢复展开态位置尺寸，并按设置恢复层级
+function expandFromBall() {
+  if (!win || win.isDestroyed() || !collapsed) return;
+  collapsed = false;
+  win.setMinimumSize(EXP_MIN_W, EXP_MIN_H);
+  win.setBounds(expandedBounds || loadBounds());
+  if (windowLevel === 'top') {
+    win.setAlwaysOnTop(true);
+  } else {
+    win.setAlwaysOnTop(false);
+    if (windowLevel === 'bottom') runSetBottom();
+  }
+  win.show();
+  win.focus();
+}
+
 function createWindow() {
   const state = loadState();
   windowLevel = state.settings.windowLevel;
+  collapsed = !!state.settings.collapsed;
+  const initBounds = collapsed
+    ? { x: Math.round(state.settings.ball.x), y: Math.round(state.settings.ball.y), width: BALL, height: BALL }
+    : loadBounds();
 
   win = new BrowserWindow({
-    ...loadBounds(),
-    minWidth: 380,
-    minHeight: 240,
+    ...initBounds,
+    minWidth: collapsed ? BALL : EXP_MIN_W,
+    minHeight: collapsed ? BALL : EXP_MIN_H,
     frame: false,
     transparent: true,
     backgroundColor: '#00000000',
@@ -196,7 +248,8 @@ function createWindow() {
     }
   });
 
-  applyWindowLevel(windowLevel);
+  if (collapsed) win.setAlwaysOnTop(true);
+  else applyWindowLevel(windowLevel);
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
 
   win.once('ready-to-show', () => win.show());
@@ -204,9 +257,10 @@ function createWindow() {
   win.on('resized', scheduleSaveBounds);
   win.on('close', () => { flushSave(); saveBoundsNow(); });
   win.on('closed', () => { win = null; });
-  // 失焦时重申层级：置顶防丢失，置底防被其他窗口拉起
+  // 失焦时重申层级：置顶防丢失，置底防被其他窗口拉起；悬浮球始终置顶
   win.on('blur', () => {
     if (!win || win.isDestroyed()) return;
+    if (collapsed) { win.setAlwaysOnTop(true); return; }
     if (windowLevel === 'top') win.setAlwaysOnTop(true);
     else if (windowLevel === 'bottom' && Date.now() - lastBottomAt > 1000) {
       lastBottomAt = Date.now();
@@ -307,6 +361,18 @@ async function runSmoke() {
           await sleep(100);
           t('二次点击后删除', $$('.list .card').length === 2);
 
+          $('#btn-collapse').click();
+          await sleep(450);
+          t('收起为悬浮球', document.body.classList.contains('collapsed') && $('#ball').offsetWidth >= 50);
+          t('悬浮球显示未完成数 2', $('#ball-count').textContent.trim() === '2');
+          t('窗口缩小为悬浮球尺寸', window.innerWidth <= 90 && window.innerHeight <= 90);
+          const ballEl = $('#ball');
+          const pev = (type) => new PointerEvent(type, { bubbles: true, button: 0, pointerId: 1, screenX: 5, screenY: 5, clientX: 5, clientY: 5 });
+          ballEl.dispatchEvent(pev('pointerdown'));
+          ballEl.dispatchEvent(pev('pointerup'));
+          await sleep(450);
+          t('单击悬浮球展开回原窗口', !document.body.classList.contains('collapsed') && window.innerWidth > 300);
+
           await sleep(450);
           const saved = await window.todoAPI.load();
           t('状态已持久化', saved.items.length === 3 && saved.settings.step === 25);
@@ -355,6 +421,17 @@ if (!gotLock) {
   });
   ipcMain.handle('win:autoLaunch', (e, v) => {
     if (!SMOKE) app.setLoginItemSettings({ openAtLogin: !!v });
+  });
+  ipcMain.handle('win:collapse', (e, ballPos) => collapseToBall(ballPos));
+  ipcMain.handle('win:expand', () => expandFromBall());
+  ipcMain.handle('win:getPosition', () => {
+    if (!win || win.isDestroyed()) return [0, 0];
+    const b = win.getBounds();
+    return [b.x, b.y];
+  });
+  ipcMain.handle('win:setPosition', (e, x, y) => {
+    if (!win || win.isDestroyed()) return;
+    win.setPosition(Math.round(x), Math.round(y));
   });
   ipcMain.on('win:minimize', () => { if (win) win.minimize(); });
   ipcMain.on('win:close', () => { if (win) win.close(); });

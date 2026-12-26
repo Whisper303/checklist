@@ -366,5 +366,30 @@ body.mode-overlay .done-panel.open { transform: translateX(0); }
 .text-btn:hover { background: #F9E1D8; }
 .text-btn.armed { background: var(--danger); color: #fff; }
 
+/* ---------- 悬浮球（收起态） ---------- */
+.ball { display: none; }
+body.collapsed .widget { display: none; }
+body.collapsed .ball {
+  position: absolute;
+  left: 10px; top: 10px;
+  width: 64px; height: 64px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: linear-gradient(145deg, #E5B266, #D0893A);
+  color: #FFF8E9;
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1;
+  box-shadow: 0 6px 16px rgba(70, 52, 18, .38), inset 0 1px 1px rgba(255, 255, 255, .45);
+  cursor: pointer;
+  touch-action: none;
+  transition: transform .12s, filter .12s;
+}
+body.collapsed .ball:hover { filter: brightness(1.06); }
+body.collapsed .ball:active { transform: scale(.95); }
+
 /* 浏览器直开（无 Electron）时隐藏窗口控制按钮 */
-body.no-electron .win-btn { display: none; }
+body.no-electron .win-btn,
+body.no-electron #btn-collapse { display: none; }
