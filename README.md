@@ -43,6 +43,18 @@ Windows 下也可以直接双击：
 
 > 若启动失败，查看项目目录下的 `error.log`（异常会自动写入）。
 
+## 打包成 exe
+
+```bash
+npm run package
+```
+
+产物在 `release\桌面待办-win32-x64\`，双击其中的 `桌面待办.exe` 即可运行（整个文件夹一起分发，无需 Node / npm）。
+
+- 打包使用本机 Electron 缓存；GitHub 下载慢时可附加 `--electron-zip-dir=<缓存目录>` 离线打包
+- 打包版与开发版共用同一份数据（`%APPDATA%\desktop-todo-widget` 与本地 MySQL 实例）
+- `release/` 已加入 `.gitignore`，不随仓库提交
+
 ## 操作与设置
 
 | 操作 | 方式 |
