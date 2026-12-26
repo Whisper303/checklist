@@ -19,6 +19,12 @@
 - MySQL 不可用时自动回退到本地 JSON 文件
 - 新增 `db.js`（实例管理 + 数据访问）与 `mysql2` 依赖
 
+### 仓库整理
+
+- 按功能拆分分支（`feature/floating-ball`、`feature/mysql-backend`、`feature/common-features`、`docs/changelog` 等），main 只保留合并记录，历史更易读
+- 移除测试脚本与自测代码（`check-pixels.js`、内置 `--smoke` 自测），仓库不再发布测试用例
+- 完善 README：补充数据存储、图标与操作说明
+
 ## v0.1.0（2026-12-24）
 
 首个公开版本。
