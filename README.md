@@ -55,6 +55,19 @@ npm run package
 - 打包版与开发版共用同一份数据（`%APPDATA%\desktop-todo-widget` 与本地 MySQL 实例）
 - `release/` 已加入 `.gitignore`，不随仓库提交
 
+### 安装包 / 单文件便携版
+
+```bash
+npm run dist
+```
+
+用 electron-builder 生成（输出到 `release-installer\`，已加入 `.gitignore`）：
+
+- `桌面待办-Setup-0.1.0.exe`：NSIS 安装向导，可选安装目录，自动创建桌面与开始菜单快捷方式
+- `桌面待办-Portable-0.1.0.exe`：单文件便携版，双击即用
+
+> 构建时若下载工具很慢，可走镜像：`ELECTRON_BUILDER_BINARIES_MIRROR=https://npmmirror.com/mirrors/electron-builder-binaries/ npm run dist`（PowerShell 用 `$env:ELECTRON_BUILDER_BINARIES_MIRROR="https://npmmirror.com/mirrors/electron-builder-binaries/"` 后执行 `npm run dist`）。
+
 ## 操作与设置
 
 | 操作 | 方式 |
