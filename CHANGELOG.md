@@ -28,7 +28,8 @@
 ### 打包
 
 - 新增 `npm run package`（`@electron/packager`）：生成 `release\桌面待办-win32-x64\桌面待办.exe`，可脱离 Node / npm 直接运行
-- 桌面快捷方式脚本优先指向打包后的 exe；`release/` 不随仓库提交
+- 新增 `npm run dist`（`electron-builder`）：生成 NSIS 安装包 `桌面待办-Setup-0.1.0.exe`（可选安装路径、自动建快捷方式）和单文件便携版 `桌面待办-Portable-0.1.0.exe`
+- 桌面快捷方式脚本优先指向打包后的 exe；`release/`、`release-installer/` 不随仓库提交
 
 ## v0.1.0（2026-12-24）
 

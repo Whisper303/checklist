@@ -1,0 +1,33 @@
+appId: com.taoyaya.checklist
+productName: 桌面待办
+asar: false
+electronDist: node_modules/electron/dist
+directories:
+  output: release-installer
+files:
+  - main.js
+  - db.js
+  - preload.js
+  - renderer/**/*
+  - assets/**/*
+  - set-bottom.ps1
+  - package.json
+win:
+  icon: assets/icon.ico
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: portable
+      arch:
+        - x64
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  perMachine: false
+  shortcutName: 桌面待办
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  artifactName: 桌面待办-Setup-${version}.exe
+portable:
+  artifactName: 桌面待办-Portable-${version}.exe
