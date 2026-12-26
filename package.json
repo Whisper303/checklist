@@ -5,8 +5,7 @@
   "description": "桌面待办小窗：记事、打勾完成、细条进度条、置顶/置底、可拖动",
   "main": "main.js",
   "scripts": {
-    "start": "electron .",
-    "smoke": "electron . --smoke"
+    "start": "electron ."
   },
   "license": "MIT",
   "devDependencies": {

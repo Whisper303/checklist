@@ -16,7 +16,7 @@
 
 - 待办与设置改存本地轻量 MySQL 实例（`127.0.0.1:3307`，库 `checklist`，主进程 `mysql2` 直连）
 - 首次启动自动初始化并拉起独立实例（独立数据目录，不影响系统已有 MySQL 服务）；旧的 `todos.json` 自动迁移
-- MySQL 不可用时自动回退到本地 JSON 文件；自测使用独立库 `checklist_smoke`
+- MySQL 不可用时自动回退到本地 JSON 文件
 - 新增 `db.js`（实例管理 + 数据访问）与 `mysql2` 依赖
 
 ## v0.1.0（2026-12-24）
@@ -40,8 +40,7 @@
 - 淡黄底 + 低饱和橙色顶栏配色
 - 默认窗口比例 长:宽 = 4:2（560×280）
 
-### 工程与测试
+### 工程
 
 - 图标生成脚本 `tools/make-icon.js`（自动裁边、去水印、多尺寸 `icon.ico`）
-- 内置自测 `npm run smoke`（27 项功能断言）与 `node check-pixels.js` 像素校验
-- 仅 Windows 测试；置底、桌面快捷方式、图标脚本为 Windows 专用
+- 仅支持 Windows；置底、桌面快捷方式、图标脚本为 Windows 专用
