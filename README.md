@@ -54,9 +54,15 @@ Windows 下也可以直接双击：
 
 ## 数据存储
 
-- 待办与设置：`%APPDATA%\desktop-todo-widget\todos.json`
-- 窗口位置尺寸：`%APPDATA%\desktop-todo-widget\bounds.json`
-- 删除该目录即可重置全部数据
+待办与设置保存在本地轻量 MySQL 实例中（Electron 主进程通过 `mysql2` 直连）：
+
+- 实例：`127.0.0.1:3307`，用户 `root`（免密码），库名 `checklist`
+- 首次启动会用本机已安装的 MySQL 8 `mysqld` 在独立数据目录（`%LOCALAPPDATA%\desktop-todo-widget\mysql-data`）自动初始化并后台拉起这个小实例，不触碰系统里已有的 MySQL 服务
+- 数据表：`todos`（id / text / progress / done / done_at / position / created_at / updated_at）、`settings`（k / v，设置 JSON 与 seeded 标记）
+- 首次连上数据库时会把旧的 `%APPDATA%\desktop-todo-widget\todos.json` 自动迁移进来；如果本机没有可用的 MySQL，会自动回退为读写 `todos.json`，功能不受影响
+- 窗口位置尺寸仍存在 `%APPDATA%\desktop-todo-widget\bounds.json`
+- 可通过环境变量覆盖：`TODO_MYSQL_HOME`（MySQL 安装目录）、`TODO_MYSQL_PORT`、`TODO_MYSQL_USER`、`TODO_MYSQL_DATA`
+- 自测使用独立库 `checklist_smoke`，不会碰到正式数据
 
 ## 图标
 
@@ -72,6 +78,7 @@ Windows 下也可以直接双击：
 
 ```
 ├─ main.js             Electron 主进程（窗口、持久化、窗口层级、自测）
+├─ db.js               轻量 MySQL 实例管理与数据访问（主进程直连）
 ├─ preload.js          预加载脚本（contextBridge 暴露 API）
 ├─ renderer/           界面（index.html / style.css / app.js）
 ├─ assets/             图标源图与生成产物
@@ -95,6 +102,7 @@ node check-pixels.js     # 校验 smoke.png：透明圆角、2:1 比例、淡黄
 - 仅在 Windows 上测试；置底、快捷方式、图标生成脚本均为 Windows 专用。
 - 「置底」= 位于所有普通窗口之下、桌面（壁纸与图标）之上：可见、可点击；点击时会临时浮到最前，失焦后自动沉回底部。Windows 11 上桌面图标窗口会拦截整屏鼠标点击，无法做到“在图标之下且可点击”，故不采用嵌入 Progman 的方案。
 - 开机自启在开发模式下指向 electron.exe；打包成 exe 后才指向应用本体。
+- 数据库：默认使用本机 MySQL 8 的 `mysqld`（默认路径 `C:\Program Files\MySQL\MySQL Server 8.0`）另起 3307 端口的轻量实例；找不到可用 MySQL 时自动回退本地 JSON。
 
 ## 更新说明
 
