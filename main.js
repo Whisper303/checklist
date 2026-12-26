@@ -4,6 +4,7 @@ const { execFile } = require('child_process');
 const path = require('path');
 const os = require('os');
 const fs = require('fs');
+const db = require('./db');
 
 const SMOKE = process.argv.includes('--smoke');
 
@@ -34,6 +35,8 @@ let saveTimer = null;
 let pendingState = null;
 let collapsed = false;        // 是否处于悬浮球收起态
 let expandedBounds = null;    // 收起前保存的展开态位置尺寸
+let dbReady = false;          // 轻量 MySQL 是否可用（不可用时回退本地 JSON）
+let saveChain = Promise.resolve(); // 串行化数据库写入
 
 const LEVELS = ['top', 'normal', 'bottom'];
 const STEPS = [10, 20, 25, 50];
@@ -91,13 +94,37 @@ function migrate(state) {
   return state;
 }
 
-function loadState() {
+function readTodosJson() {
   try {
     const s = JSON.parse(fs.readFileSync(dataFile(), 'utf8'));
-    return migrate(seedIfFirstRun(Object.assign(defaultState(), s)));
-  } catch (e) {
-    return migrate(seedIfFirstRun(defaultState()));
+    if (s && Array.isArray(s.items)) return s;
+  } catch (e) {}
+  return null;
+}
+
+// 读取应用状态：优先轻量 MySQL；不可用时退回本地 JSON 文件
+async function loadAppState() {
+  let raw = null;
+  let fromDb = false;
+  if (dbReady) {
+    try { raw = await db.loadState(); fromDb = true; } catch (e) { logError(e); }
   }
+  let migratedFromJson = false;
+  if (fromDb) {
+    // 数据库还是空的：尝试把旧的 todos.json 数据迁移进来
+    if (!raw.seeded && raw.items.length === 0) {
+      const legacy = readTodosJson();
+      if (legacy && legacy.items.length) { raw = legacy; migratedFromJson = true; }
+    }
+  } else {
+    raw = readTodosJson() || defaultState();
+  }
+  const wasSeeded = !!raw.seeded;
+  const state = migrate(seedIfFirstRun(Object.assign(defaultState(), raw)));
+  if (fromDb && (!wasSeeded || migratedFromJson)) {
+    try { await db.saveState(state); } catch (e) { logError(e); }
+  }
+  return state;
 }
 
 function flushSave() {
@@ -111,11 +138,17 @@ function flushSave() {
   pendingState = null;
 }
 
-function saveState(state) {
+// 保存状态：DB 可用则串行写库；否则退回本地 JSON（防抖写入）
+function queueSave(state) {
+  if (dbReady) {
+    saveChain = saveChain.then(() => db.saveState(state)).catch(e => logError(e));
+    return saveChain;
+  }
   pendingState = state;
-  if (SMOKE) { flushSave(); return; } // smoke 模式立即落盘，避免自测时序竞争
+  if (SMOKE) { flushSave(); return Promise.resolve(); } // smoke 模式立即落盘，避免自测时序竞争
   if (saveTimer) clearTimeout(saveTimer);
   saveTimer = setTimeout(flushSave, 300);
+  return Promise.resolve();
 }
 
 // 默认 4:2（长:宽），旧默认 340×500 视为需要重置
@@ -221,8 +254,8 @@ function expandFromBall() {
   win.focus();
 }
 
-function createWindow() {
-  const state = loadState();
+async function createWindow(presetState) {
+  const state = presetState || await loadAppState();
   windowLevel = state.settings.windowLevel;
   collapsed = !!state.settings.collapsed;
   const initBounds = collapsed
@@ -396,24 +429,28 @@ if (!gotLock) {
 } else {
   app.on('second-instance', () => {
     if (win && !win.isDestroyed()) { win.show(); win.focus(); }
-    else createWindow();
+    else createWindow().catch(logError);
   });
 
   app.on('gpu-process-crashed', (e, details) => {
     logError(new Error('GPU 进程崩溃: ' + JSON.stringify(details)));
   });
 
-  app.whenReady().then(() => {
+  app.whenReady().then(async () => {
     try { fs.unlinkSync(path.join(__dirname, 'error.log')); } catch (e) {}
-    createWindow();
-    if (!SMOKE) {
-      const state = loadState();
-      if (state.settings.autoLaunch) app.setLoginItemSettings({ openAtLogin: true });
-    }
+    dbReady = await db.init(SMOKE ? 'checklist_smoke' : 'checklist')
+      .catch(e => { logError(e); return false; });
+    if (SMOKE && dbReady) await db.reset().catch(e => logError(e));
+    const state = await loadAppState();
+    if (!SMOKE && state.settings.autoLaunch) app.setLoginItemSettings({ openAtLogin: true });
+    await createWindow(state);
   });
 
-  ipcMain.handle('state:load', () => loadState());
-  ipcMain.handle('state:save', (e, state) => { saveState(state); });
+  ipcMain.handle('state:load', async () => {
+    await saveChain;
+    return await loadAppState();
+  });
+  ipcMain.handle('state:save', (e, state) => queueSave(state));
   ipcMain.handle('win:setLevel', (e, level) => {
     if (!LEVELS.includes(level)) return;
     windowLevel = level;
