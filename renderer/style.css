@@ -390,6 +390,127 @@ body.collapsed .ball {
 body.collapsed .ball:hover { filter: brightness(1.06); }
 body.collapsed .ball:active { transform: scale(.95); }
 
+/* ---------- 进度条行（进度条 + 提醒标记） ---------- */
+.bar-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 16px;
+}
+.bar-row .pbar { flex: 1; }
+.remind {
+  flex: none;
+  font-size: 11px;
+  color: #B08A4A;
+  white-space: nowrap;
+}
+.remind.overdue { color: var(--danger); font-weight: 600; }
+
+/* ---------- 行内编辑 ---------- */
+.text-input {
+  width: 100%;
+  font-size: 15px;
+  line-height: 1.5;
+  font-family: inherit;
+  color: var(--text);
+  background: var(--card);
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  padding: 2px 6px;
+  outline: none;
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+/* ---------- 拖拽排序 ---------- */
+.card.dragging { opacity: .45; }
+.card.drag-above { box-shadow: 0 -3px 0 0 var(--accent), 0 1px 2px rgba(70, 52, 18, .05); }
+.card.drag-below { box-shadow: 0 3px 0 0 var(--accent), 0 1px 2px rgba(70, 52, 18, .05); }
+
+/* ---------- 右键菜单 ---------- */
+.ctx-menu {
+  position: absolute;
+  z-index: 30;
+  min-width: 104px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: var(--shadow);
+  padding: 4px;
+}
+.ctx-menu.hidden { display: none; }
+.ctx-item {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: none;
+  background: transparent;
+  border-radius: 6px;
+  padding: 6px 10px;
+  font-size: 12.5px;
+  font-family: inherit;
+  color: #3D3626;
+  cursor: pointer;
+}
+.ctx-item:hover { background: #F6F0DD; }
+
+/* ---------- 提醒弹层 ---------- */
+.remind-pop {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 40;
+  width: 236px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+  padding: 12px;
+}
+.remind-pop.hidden { display: none; }
+.remind-title { font-size: 13px; font-weight: 600; margin-bottom: 8px; color: #3D3626; }
+#remind-input {
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 6px 8px;
+  font-size: 12.5px;
+  font-family: inherit;
+  color: var(--text);
+  background: #fff;
+  outline: none;
+}
+#remind-input:focus { border-color: var(--accent); }
+.remind-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 10px;
+}
+.remind-link {
+  border: none;
+  background: transparent;
+  font-size: 12px;
+  font-family: inherit;
+  color: #8D7F63;
+  cursor: pointer;
+  padding: 4px 6px;
+  border-radius: 6px;
+}
+.remind-link:hover { background: #F6F0DD; }
+.remind-ok {
+  margin-left: auto;
+  border: none;
+  background: var(--accent);
+  color: #FFF8E9;
+  font-size: 12px;
+  font-family: inherit;
+  border-radius: 6px;
+  padding: 5px 12px;
+  cursor: pointer;
+}
+.remind-ok:hover { background: #C9974F; }
+
 /* 浏览器直开（无 Electron）时隐藏窗口控制按钮 */
 body.no-electron .win-btn,
 body.no-electron #btn-collapse { display: none; }

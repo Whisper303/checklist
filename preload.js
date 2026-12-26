@@ -10,6 +10,7 @@ contextBridge.exposeInMainWorld('todoAPI', {
   expand: () => ipcRenderer.invoke('win:expand'),
   getPosition: () => ipcRenderer.invoke('win:getPosition'),
   setPosition: (x, y) => ipcRenderer.invoke('win:setPosition', x, y),
+  notify: (title, body) => ipcRenderer.invoke('win:notify', title, body),
   minimize: () => ipcRenderer.send('win:minimize'),
   close: () => ipcRenderer.send('win:close')
 });

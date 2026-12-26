@@ -22,6 +22,7 @@ const fallback = {
   expand: async () => {},
   getPosition: async () => [0, 0],
   setPosition: async () => {},
+  notify: async () => {},
   minimize: async () => {},
   close: async () => {}
 };
@@ -29,6 +30,9 @@ const api = isElectron ? window.todoAPI : fallback;
 
 let state = null;
 let panelOpen = false;
+let editingId = null;
+let remindItemId = null;
+let dragId = null;
 
 const seedItems = [
   { id: 'demo1', text: '点左侧圆圈打勾，整条文字会被划去，然后移入「已完成」', progress: 40, done: false },
@@ -79,10 +83,22 @@ function render() {
   $('#ball').title = actives.length === 0 ? '没有待办 · 点击展开' : ('还有 ' + actives.length + ' 项未完成 · 点击展开');
 }
 
+function fmtRemind(ts) {
+  const d = new Date(ts), p = n => String(n).padStart(2, '0');
+  const y = d.getFullYear() === new Date().getFullYear() ? '' : d.getFullYear() + '-';
+  return y + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+}
+
+function toDatetimeLocal(ts) {
+  const d = new Date(ts), p = n => String(n).padStart(2, '0');
+  return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + 'T' + p(d.getHours()) + ':' + p(d.getMinutes());
+}
+
 function cardEl(item, isDone) {
   const card = document.createElement('div');
   card.className = 'card' + (isDone ? ' done' : '');
   card.dataset.id = item.id;
+  if (!isDone && editingId !== item.id) card.draggable = true;
 
   const check = document.createElement('button');
   check.className = 'check';
@@ -96,14 +112,43 @@ function cardEl(item, isDone) {
   const body = document.createElement('div');
   body.className = 'body';
 
-  const text = document.createElement('div');
-  text.className = 'text';
-  text.textContent = item.text;
-  text.title = '点击展开 / 折叠';
-  text.addEventListener('click', () => card.classList.toggle('expanded'));
-  body.appendChild(text);
+  if (editingId === item.id) {
+    const inp = document.createElement('input');
+    inp.className = 'text-input';
+    inp.maxLength = 120;
+    inp.value = item.text;
+    let finished = false;
+    const finish = (save) => {
+      if (finished) return;
+      finished = true;
+      if (save) {
+        const t = inp.value.trim();
+        if (t && t !== item.text) { item.text = t; persist(); }
+      }
+      editingId = null;
+      render();
+    };
+    inp.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+      else if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+    });
+    inp.addEventListener('blur', () => finish(true));
+    inp.addEventListener('click', (e) => e.stopPropagation());
+    body.appendChild(inp);
+    setTimeout(() => { inp.focus(); inp.select(); }, 0);
+  } else {
+    const text = document.createElement('div');
+    text.className = 'text';
+    text.textContent = item.text;
+    text.title = '点击展开 / 折叠，双击编辑';
+    text.addEventListener('click', () => card.classList.toggle('expanded'));
+    text.addEventListener('dblclick', () => { editingId = item.id; render(); });
+    body.appendChild(text);
+  }
 
   // 细条分段进度条：点第 N 段填充到 N*步长，点已满段回退一段
+  const barRow = document.createElement('div');
+  barRow.className = 'bar-row';
   const bar = document.createElement('div');
   bar.className = 'pbar';
   bar.title = '进度 ' + item.progress + '%';
@@ -124,7 +169,15 @@ function cardEl(item, isDone) {
       clickBar(item, bar, e);
     });
   }
-  body.appendChild(bar);
+  barRow.appendChild(bar);
+  if (item.remindAt && !isDone) {
+    const rem = document.createElement('span');
+    rem.className = 'remind' + (item.remindAt <= Date.now() ? ' overdue' : '');
+    rem.textContent = '⏰ ' + fmtRemind(item.remindAt);
+    rem.title = '提醒时间';
+    barRow.appendChild(rem);
+  }
+  body.appendChild(barRow);
 
   const del = document.createElement('button');
   del.className = 'del';
@@ -132,6 +185,12 @@ function cardEl(item, isDone) {
   del.textContent = '×';
   armable(del, () => removeItem(item), '删除');
   del.addEventListener('click', (e) => e.stopPropagation());
+
+  card.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    showCtxMenu(e.clientX, e.clientY, item, isDone);
+  });
 
   card.appendChild(check);
   card.appendChild(body);
@@ -145,8 +204,10 @@ function clickBar(item, bar, e) {
   const segs = 100 / state.settings.step;
   const seg = Math.min(Math.floor(pct / state.settings.step) + 1, segs);
   const target = seg * state.settings.step;
+  const before = item.progress;
   item.progress = (target === item.progress) ? (seg - 1) * state.settings.step : target;
   if (item.progress >= 100 && !item.done) {
+    item.prevProgress = before;
     complete(item);
     return;
   }
@@ -201,6 +262,7 @@ function animateStrike(textEl, onDone) {
 }
 
 function complete(item) {
+  if (item.progress < 100) item.prevProgress = item.progress; // 记住完成前进度，恢复时还原
   item.done = true;
   item.doneAt = Date.now();
   const el = document.querySelector(`.card[data-id="${item.id}"]`);
@@ -218,8 +280,146 @@ function complete(item) {
 function restore(item) {
   item.done = false;
   delete item.doneAt;
+  item.progress = typeof item.prevProgress === 'number' ? item.prevProgress : 0;
+  delete item.prevProgress;
   persist();
   render();
+}
+
+/* ---------- 右键菜单 ---------- */
+function showCtxMenu(x, y, item, isDone) {
+  const menu = $('#ctx-menu');
+  menu.innerHTML = '';
+  const add = (label, fn) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'ctx-item';
+    b.textContent = label;
+    b.addEventListener('click', (e) => { e.stopPropagation(); hideCtxMenu(); fn(); });
+    menu.appendChild(b);
+  };
+  if (isDone) {
+    add('恢复为待办', () => restore(item));
+    add('编辑', () => { editingId = item.id; render(); });
+  } else {
+    add('编辑', () => { editingId = item.id; render(); });
+    add('置顶', () => pinItem(item));
+    add('设置提醒…', () => openRemindPop(item));
+    if (item.remindAt) add('清除提醒', () => clearRemind(item));
+  }
+  add('删除', () => removeItem(item));
+  menu.classList.remove('hidden');
+  const mw = menu.offsetWidth, mh = menu.offsetHeight;
+  menu.style.left = Math.max(6, Math.min(x, window.innerWidth - mw - 6)) + 'px';
+  menu.style.top = Math.max(6, Math.min(y, window.innerHeight - mh - 6)) + 'px';
+}
+
+function hideCtxMenu() {
+  $('#ctx-menu').classList.add('hidden');
+}
+
+function pinItem(item) {
+  state.items = [item, ...state.items.filter(x => x.id !== item.id)];
+  persist();
+  render();
+}
+
+/* ---------- 提醒 ---------- */
+function openRemindPop(item) {
+  remindItemId = item.id;
+  const def = item.remindAt || (Date.now() + 3600 * 1000);
+  $('#remind-input').value = toDatetimeLocal(Math.max(def, Date.now() + 60 * 1000));
+  $('#remind-pop').classList.remove('hidden');
+  setTimeout(() => { try { $('#remind-input').focus(); } catch (_) {} }, 0);
+}
+
+function closeRemindPop() {
+  remindItemId = null;
+  $('#remind-pop').classList.add('hidden');
+}
+
+function clearRemind(item) {
+  delete item.remindAt;
+  delete item.remindedAt;
+  persist();
+  render();
+}
+
+function checkReminders() {
+  if (!state || !Array.isArray(state.items)) return;
+  const now = Date.now();
+  let changed = false;
+  for (const it of state.items) {
+    if (it.done || !it.remindAt) continue;
+    if (it.remindAt <= now && (!it.remindedAt || it.remindedAt < it.remindAt)) {
+      it.remindedAt = now;
+      changed = true;
+      api.notify('待办提醒', it.text);
+    }
+  }
+  if (changed) { persist(); render(); }
+}
+
+/* ---------- 拖拽排序（仅未完成列表） ---------- */
+function clearDragMarks() {
+  document.querySelectorAll('.card.dragging, .card.drag-above, .card.drag-below')
+    .forEach(c => c.classList.remove('dragging', 'drag-above', 'drag-below'));
+}
+
+function reorderActive(id, beforeId) {
+  const actives = state.items.filter(i => !i.done);
+  const dones = state.items.filter(i => i.done);
+  const from = actives.findIndex(i => i.id === id);
+  if (from < 0) return;
+  const [moved] = actives.splice(from, 1);
+  const idx = beforeId ? actives.findIndex(i => i.id === beforeId) : -1;
+  if (idx < 0) actives.push(moved); else actives.splice(idx, 0, moved);
+  state.items = [...actives, ...dones];
+  persist();
+  render();
+}
+
+function bindListDnD() {
+  const list = $('#list');
+  list.addEventListener('dragstart', (e) => {
+    const card = e.target && e.target.closest ? e.target.closest('.card') : null;
+    if (!card || !card.draggable) return;
+    dragId = card.dataset.id;
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', dragId);
+    setTimeout(() => card.classList.add('dragging'), 0);
+  });
+  list.addEventListener('dragend', () => {
+    dragId = null;
+    clearDragMarks();
+  });
+  list.addEventListener('dragover', (e) => {
+    if (!dragId) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    const cards = [...list.querySelectorAll('.card:not(.dragging)')];
+    clearDragMarks();
+    let marked = false;
+    for (const c of cards) {
+      const r = c.getBoundingClientRect();
+      if (e.clientY < r.top + r.height / 2) { c.classList.add('drag-above'); marked = true; break; }
+    }
+    if (!marked && cards.length) cards[cards.length - 1].classList.add('drag-below');
+  });
+  list.addEventListener('drop', (e) => {
+    if (!dragId) return;
+    e.preventDefault();
+    const cards = [...list.querySelectorAll('.card:not(.dragging)')];
+    let beforeId = null;
+    for (const c of cards) {
+      const r = c.getBoundingClientRect();
+      if (e.clientY < r.top + r.height / 2) { beforeId = c.dataset.id; break; }
+    }
+    const id = dragId;
+    dragId = null;
+    clearDragMarks();
+    reorderActive(id, beforeId);
+  });
 }
 
 function removeItem(item) {
@@ -321,13 +521,38 @@ function bind() {
   });
   document.addEventListener('click', (e) => {
     if (!pop.classList.contains('hidden') && !pop.contains(e.target)) pop.classList.add('hidden');
+    hideCtxMenu();
   });
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       pop.classList.add('hidden');
+      hideCtxMenu();
+      if (!$('#remind-pop').classList.contains('hidden')) closeRemindPop();
       togglePanel(false);
     }
   });
+
+  // 提醒弹层
+  $('#remind-ok').addEventListener('click', () => {
+    const item = state.items.find(i => i.id === remindItemId);
+    const v = $('#remind-input').value;
+    if (item && v) {
+      const ts = new Date(v).getTime();
+      if (!isNaN(ts)) {
+        item.remindAt = ts;
+        delete item.remindedAt;
+        persist();
+        render();
+      }
+    }
+    closeRemindPop();
+  });
+  $('#remind-clear').addEventListener('click', () => {
+    const item = state.items.find(i => i.id === remindItemId);
+    if (item) clearRemind(item);
+    closeRemindPop();
+  });
+  $('#remind-cancel').addEventListener('click', closeRemindPop);
 
   document.querySelectorAll('#seg-level button').forEach(b => {
     b.addEventListener('click', () => {
@@ -368,6 +593,8 @@ function bind() {
   $('#btn-add').addEventListener('click', addItem);
   $('#new-text').addEventListener('keydown', (e) => { if (e.key === 'Enter') addItem(); });
 
+  bindListDnD();
+
   if (isElectron) {
     $('#btn-min').addEventListener('click', () => api.minimize());
     $('#btn-close').addEventListener('click', () => api.close());
@@ -395,6 +622,8 @@ async function init() {
   }
   bind();
   render();
+  setInterval(checkReminders, 15000);
+  setTimeout(checkReminders, 1500);
 }
 
 init();
