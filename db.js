@@ -91,6 +91,14 @@ async function init(name) {
     k VARCHAR(64) NOT NULL PRIMARY KEY,
     v LONGTEXT NOT NULL
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci`);
+  // 增量字段（老库升级用，已存在则忽略）
+  for (const q of [
+    'ALTER TABLE todos ADD COLUMN prev_progress TINYINT UNSIGNED NULL',
+    'ALTER TABLE todos ADD COLUMN remind_at BIGINT NULL',
+    'ALTER TABLE todos ADD COLUMN reminded_at BIGINT NULL'
+  ]) {
+    try { await pool.query(q); } catch (e) { if (e.code !== 'ER_DUP_FIELDNAME') throw e; }
+  }
   return true;
 }
 
@@ -103,10 +111,13 @@ async function reset() {
 async function loadState() {
   if (!pool) throw new Error('DB 未初始化');
   const [rows] = await pool.query(
-    'SELECT id, text, progress, done, done_at FROM todos ORDER BY position ASC, created_at ASC');
+    'SELECT id, text, progress, done, done_at, prev_progress, remind_at, reminded_at FROM todos ORDER BY position ASC, created_at ASC');
   const items = rows.map(r => {
     const it = { id: r.id, text: r.text, progress: Number(r.progress) || 0, done: !!Number(r.done) };
     if (r.done_at !== null && r.done_at !== undefined) it.doneAt = Number(r.done_at);
+    if (r.prev_progress !== null && r.prev_progress !== undefined) it.prevProgress = Number(r.prev_progress);
+    if (r.remind_at !== null && r.remind_at !== undefined) it.remindAt = Number(r.remind_at);
+    if (r.reminded_at !== null && r.reminded_at !== undefined) it.remindedAt = Number(r.reminded_at);
     return it;
   });
   const [srows] = await pool.query('SELECT k, v FROM settings');
@@ -130,13 +141,16 @@ async function saveState(state) {
     for (let i = 0; i < items.length; i++) {
       const it = items[i];
       const progress = Math.max(0, Math.min(100, Math.round(Number(it.progress) || 0)));
+      const numOrNull = (v) => (typeof v === 'number' && Number.isFinite(v) ? Math.round(v) : null);
       await conn.query(
-        `INSERT INTO todos (id, text, progress, done, done_at, position, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO todos (id, text, progress, done, done_at, prev_progress, remind_at, reminded_at, position, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON DUPLICATE KEY UPDATE text=VALUES(text), progress=VALUES(progress), done=VALUES(done),
-           done_at=VALUES(done_at), position=VALUES(position), updated_at=VALUES(updated_at)`,
+           done_at=VALUES(done_at), prev_progress=VALUES(prev_progress), remind_at=VALUES(remind_at),
+           reminded_at=VALUES(reminded_at), position=VALUES(position), updated_at=VALUES(updated_at)`,
         [String(it.id), String(it.text == null ? '' : it.text), progress, it.done ? 1 : 0,
-         it.doneAt != null ? Math.round(Number(it.doneAt)) : null, i, now, now]
+         numOrNull(it.doneAt), numOrNull(it.prevProgress), numOrNull(it.remindAt), numOrNull(it.remindedAt),
+         i, now, now]
       );
     }
     await conn.query(
