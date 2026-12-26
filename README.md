@@ -71,7 +71,6 @@ Windows 下也可以直接双击：
 - 首次连上数据库时会把旧的 `%APPDATA%\desktop-todo-widget\todos.json` 自动迁移进来；如果本机没有可用的 MySQL，会自动回退为读写 `todos.json`，功能不受影响
 - 窗口位置尺寸仍存在 `%APPDATA%\desktop-todo-widget\bounds.json`
 - 可通过环境变量覆盖：`TODO_MYSQL_HOME`（MySQL 安装目录）、`TODO_MYSQL_PORT`、`TODO_MYSQL_USER`、`TODO_MYSQL_DATA`
-- 自测使用独立库 `checklist_smoke`，不会碰到正式数据
 
 ## 图标
 
@@ -86,7 +85,7 @@ Windows 下也可以直接双击：
 ## 项目结构
 
 ```
-├─ main.js             Electron 主进程（窗口、持久化、窗口层级、自测）
+├─ main.js             Electron 主进程（窗口、持久化、窗口层级）
 ├─ db.js               轻量 MySQL 实例管理与数据访问（主进程直连）
 ├─ preload.js          预加载脚本（contextBridge 暴露 API）
 ├─ renderer/           界面（index.html / style.css / app.js）
@@ -95,15 +94,7 @@ Windows 下也可以直接双击：
 ├─ set-bottom.ps1      置底辅助脚本（Win32 SetWindowPos）
 ├─ make-shortcut.ps1   创建桌面快捷方式
 ├─ start.cmd / install.cmd
-├─ CHANGELOG.md        更新说明
-└─ check-pixels.js     自测截图校验
-```
-
-## 自测
-
-```bash
-npm run smoke            # 打开窗口跑 24 项功能断言 + 截图，输出 SMOKE_OK 后退出
-node check-pixels.js     # 校验 smoke.png：透明圆角、2:1 比例、淡黄底、橙色顶栏
+└─ CHANGELOG.md        更新说明
 ```
 
 ## 说明与限制

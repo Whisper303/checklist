@@ -2,18 +2,11 @@
 const { app, BrowserWindow, ipcMain, screen, Tray, Menu, globalShortcut, Notification } = require('electron');
 const { execFile } = require('child_process');
 const path = require('path');
-const os = require('os');
 const fs = require('fs');
 const db = require('./db');
 
-const SMOKE = process.argv.includes('--smoke');
-
 // 数据目录固定为 %APPDATA%/desktop-todo-widget（开发与打包后一致）
-if (SMOKE) {
-  app.setPath('userData', path.join(os.tmpdir(), 'todo-smoke-data'));
-} else {
-  app.setPath('userData', path.join(app.getPath('appData'), 'desktop-todo-widget'));
-}
+app.setPath('userData', path.join(app.getPath('appData'), 'desktop-todo-widget'));
 
 const dataFile = () => path.join(app.getPath('userData'), 'todos.json');
 const boundsFile = () => path.join(app.getPath('userData'), 'bounds.json');
@@ -147,7 +140,6 @@ function queueSave(state) {
     return saveChain;
   }
   pendingState = state;
-  if (SMOKE) { flushSave(); return Promise.resolve(); } // smoke 模式立即落盘，避免自测时序竞争
   if (saveTimer) clearTimeout(saveTimer);
   saveTimer = setTimeout(flushSave, 300);
   return Promise.resolve();
@@ -265,7 +257,7 @@ function showMainWindow() {
 }
 
 function createTray() {
-  if (tray || SMOKE) return;
+  if (tray) return;
   tray = new Tray(path.join(__dirname, 'assets', 'icon.ico'));
   tray.setToolTip('桌面待办');
   tray.setContextMenu(Menu.buildFromTemplate([
@@ -330,154 +322,6 @@ async function createWindow(presetState) {
       runSetBottom();
     }
   });
-
-  if (SMOKE) runSmoke();
-}
-
-async function runSmoke() {
-  win.webContents.once('did-finish-load', () => {
-    setTimeout(async () => {
-      try {
-        const results = await win.webContents.executeJavaScript(`(async () => {
-          const $ = s => document.querySelector(s);
-          const $$ = s => document.querySelectorAll(s);
-          const sleep = ms => new Promise(res => setTimeout(res, ms));
-          const r = [];
-          const t = (name, cond) => r.push([name, !!cond]);
-          const clickBar = async (card, frac) => {
-            const bar = card.querySelector('.pbar');
-            const b = bar.getBoundingClientRect();
-            bar.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: b.left + b.width * frac, clientY: b.top + 3 }));
-            await sleep(100);
-          };
-
-          t('标题为「待办事项」', $('.title').textContent.trim() === '待办事项');
-          t('标题字号加大到18px', getComputedStyle($('.title')).fontSize === '18px');
-          t('初始活跃 2 条', $$('.list .card').length === 2);
-          t('已完成 1 条', $$('#done-list .card').length === 1);
-          t('已完成有划掉样式', $$('#done-list .card')[0].classList.contains('done'));
-          t('进度条为细条状', (() => { const b = $$('.list .card')[0].querySelector('.pbar'); return b && b.offsetHeight <= 12; })());
-
-          const input = $('#new-text');
-          input.value = '测试条目-超长文字验证自动折叠显示省略'.repeat(4);
-          $('#btn-add').click();
-          await sleep(100);
-          t('新增后活跃 3 条', $$('.list .card').length === 3);
-          const hs = [...$$('.list .card')].map(c => c.offsetHeight);
-          t('所有卡片高度一致', Math.max(...hs) === Math.min(...hs));
-          t('超长文字被折叠', (() => {
-            const el = $$('.list .card')[0].querySelector('.text');
-            return el.scrollHeight > el.clientHeight + 4;
-          })());
-
-          await clickBar($$('.list .card')[0], 0.65);
-          t('步长25%点第3段=75%', $$('.list .card')[0].querySelector('.pbar-fill').style.width === '75%');
-          await clickBar($$('.list .card')[0], 0.55);
-          t('点已满段回退到50%', $$('.list .card')[0].querySelector('.pbar-fill').style.width === '50%');
-          await clickBar($$('.list .card')[0], 0.95);
-          await sleep(800);
-          t('点满自动完成并移出列表', $$('.list .card').length === 2);
-
-          $('#btn-done').click();
-          await sleep(350);
-          const pr = $('#done-panel').getBoundingClientRect();
-          const wr = $('.widget').getBoundingClientRect();
-          t('已完成面板全页覆盖', Math.abs(pr.width - wr.width) <= 2 && Math.abs(pr.height - wr.height) <= 2);
-          t('已完成共 2 条', $$('#done-list .card').length === 2);
-
-          $('#done-list .card .check').click();
-          await sleep(100);
-          t('恢复后活跃 3 条', $$('.list .card').length === 3);
-          t('恢复后进度还原到完成前(50%)', $$('.list .card')[0].querySelector('.pbar-fill').style.width === '50%');
-          $('#btn-panel-close').click();
-          await sleep(100);
-
-          $('#btn-settings').click();
-          await sleep(80);
-          $('#seg-level button[data-v="bottom"]').click();
-          await sleep(1000);
-          let st = await window.todoAPI.load();
-          t('窗口层级可设为置底', st.settings.windowLevel === 'bottom');
-          $('#seg-level button[data-v="top"]').click();
-          await sleep(300);
-          st = await window.todoAPI.load();
-          t('窗口层级切回置顶', st.settings.windowLevel === 'top');
-          $('#seg-step button[data-v="50"]').click();
-          await sleep(100);
-          await clickBar($$('.list .card')[1], 0.3);
-          t('步长改50%后点第1段=50%', $$('.list .card')[1].querySelector('.pbar-fill').style.width === '50%');
-          $('#seg-step button[data-v="25"]').click();
-          await sleep(100);
-          $('#set-side').click();
-          await sleep(100);
-          t('折叠栏开启（停靠模式）', document.body.classList.contains('mode-docked') && $('#done-panel').classList.contains('open'));
-          $('#set-side').click();
-          await sleep(100);
-          t('折叠栏关闭（浮层模式）', document.body.classList.contains('mode-overlay'));
-          $('#btn-settings').click();
-          await sleep(80);
-
-          const delBtn = $$('.list .card')[1].querySelector('.del');
-          delBtn.click();
-          await sleep(60);
-          t('删除需二次确认', delBtn.classList.contains('armed'));
-          delBtn.click();
-          await sleep(100);
-          t('二次点击后删除', $$('.list .card').length === 2);
-
-          $('#btn-collapse').click();
-          await sleep(450);
-          t('收起为悬浮球', document.body.classList.contains('collapsed') && $('#ball').offsetWidth >= 50);
-          t('悬浮球显示未完成数 2', $('#ball-count').textContent.trim() === '2');
-          t('窗口缩小为悬浮球尺寸', window.innerWidth <= 90 && window.innerHeight <= 90);
-          const ballEl = $('#ball');
-          const pev = (type) => new PointerEvent(type, { bubbles: true, button: 0, pointerId: 1, screenX: 5, screenY: 5, clientX: 5, clientY: 5 });
-          ballEl.dispatchEvent(pev('pointerdown'));
-          ballEl.dispatchEvent(pev('pointerup'));
-          await sleep(450);
-          t('单击悬浮球展开回原窗口', !document.body.classList.contains('collapsed') && window.innerWidth > 300);
-
-          // 右键菜单：编辑文字
-          const firstCard = $$('.list .card')[0];
-          firstCard.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 100, clientY: 100 }));
-          await sleep(100);
-          t('右键菜单弹出', !$('#ctx-menu').classList.contains('hidden'));
-          [...$$('#ctx-menu button')].find(b => b.textContent === '编辑').click();
-          await sleep(100);
-          const editInput = $('.list .card .text-input');
-          t('进入行内编辑', !!editInput);
-          editInput.value = '改过的待办';
-          editInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-          await sleep(120);
-          t('编辑保存后文字更新', $$('.list .card')[0].querySelector('.text').textContent === '改过的待办');
-
-          // 右键菜单：设置提醒
-          $$('.list .card')[0].dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 100, clientY: 100 }));
-          await sleep(100);
-          [...$$('#ctx-menu button')].find(b => b.textContent === '设置提醒…').click();
-          await sleep(100);
-          t('提醒弹层打开', !$('#remind-pop').classList.contains('hidden'));
-          $('#remind-input').value = '2030-01-01T08:00';
-          $('#remind-ok').click();
-          await sleep(150);
-          t('卡片显示提醒标记', !!$$('.list .card')[0].querySelector('.remind'));
-
-          await sleep(450);
-          const saved = await window.todoAPI.load();
-          t('状态已持久化', saved.items.length === 3 && saved.settings.step === 25 &&
-            saved.items.some(i => i.text === '改过的待办' && typeof i.remindAt === 'number'));
-          return r;
-        })()`);
-        console.log('SMOKE_RESULTS ' + JSON.stringify(results));
-        const img = await win.webContents.capturePage();
-        fs.writeFileSync(path.join(__dirname, 'smoke.png'), img.toPNG());
-        console.log('SMOKE_OK');
-      } catch (e) {
-        console.error('SMOKE_FAIL', e);
-      }
-      app.quit();
-    }, 800);
-  });
 }
 
 const gotLock = app.requestSingleInstanceLock();
@@ -500,22 +344,18 @@ if (!gotLock) {
 
   app.whenReady().then(async () => {
     try { fs.unlinkSync(path.join(__dirname, 'error.log')); } catch (e) {}
-    dbReady = await db.init(SMOKE ? 'checklist_smoke' : 'checklist')
-      .catch(e => { logError(e); return false; });
-    if (SMOKE && dbReady) await db.reset().catch(e => logError(e));
+    dbReady = await db.init('checklist').catch(e => { logError(e); return false; });
     const state = await loadAppState();
-    if (!SMOKE && state.settings.autoLaunch) app.setLoginItemSettings({ openAtLogin: true });
+    if (state.settings.autoLaunch) app.setLoginItemSettings({ openAtLogin: true });
     await createWindow(state);
     createTray();
-    if (!SMOKE) {
-      try {
-        globalShortcut.register('CommandOrControl+Alt+T', () => {
-          if (!win || win.isDestroyed()) return;
-          if (win.isVisible() && win.isFocused()) { win.hide(); return; }
-          showMainWindow();
-        });
-      } catch (e) { logError(e); }
-    }
+    try {
+      globalShortcut.register('CommandOrControl+Alt+T', () => {
+        if (!win || win.isDestroyed()) return;
+        if (win.isVisible() && win.isFocused()) { win.hide(); return; }
+        showMainWindow();
+      });
+    } catch (e) { logError(e); }
   });
 
   ipcMain.handle('state:load', async () => {
@@ -529,7 +369,7 @@ if (!gotLock) {
     applyWindowLevel(level);
   });
   ipcMain.handle('win:autoLaunch', (e, v) => {
-    if (!SMOKE) app.setLoginItemSettings({ openAtLogin: !!v });
+    app.setLoginItemSettings({ openAtLogin: !!v });
   });
   ipcMain.handle('win:collapse', (e, ballPos) => collapseToBall(ballPos));
   ipcMain.handle('win:expand', () => expandFromBall());
@@ -543,7 +383,7 @@ if (!gotLock) {
     win.setPosition(Math.round(x), Math.round(y));
   });
   ipcMain.handle('win:notify', (e, title, body) => {
-    if (SMOKE || !Notification.isSupported()) return;
+    if (!Notification.isSupported()) return;
     const n = new Notification({
       title: String(title || '待办提醒'),
       body: String(body || ''),
