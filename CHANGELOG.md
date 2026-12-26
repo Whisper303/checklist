@@ -25,6 +25,11 @@
 - 移除测试脚本与自测代码（`check-pixels.js`、内置 `--smoke` 自测），仓库不再发布测试用例
 - 完善 README：补充数据存储、图标与操作说明
 
+### 打包
+
+- 新增 `npm run package`（`@electron/packager`）：生成 `release\桌面待办-win32-x64\桌面待办.exe`，可脱离 Node / npm 直接运行
+- 桌面快捷方式脚本优先指向打包后的 exe；`release/` 不随仓库提交
+
 ## v0.1.0（2026-12-24）
 
 首个公开版本。
